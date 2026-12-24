@@ -1,0 +1,51 @@
+﻿GameLens / bundled components
+=============================
+
+The corresponding license texts and notices are included under licenses/.
+
+OCR
+---
+
+PaddleOCR PP-OCRv5 mobile, Apache-2.0
+https://github.com/PaddlePaddle/PaddleOCR
+ONNX conversions distributed by RapidAI / RapidOCR, Apache-2.0
+https://github.com/RapidAI/RapidOCR
+https://www.modelscope.cn/models/RapidAI/RapidOCR/files?Revision=v3.10.0
+
+Installed name, original name under onnx/PP-OCRv5/, and SHA-256
+
+models/detect.onnx   det/ch_PP-OCRv5_det_mobile.onnx
+4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae
+
+models/multi.onnx    rec/ch_PP-OCRv5_rec_mobile.onnx
+5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5
+
+models/english.onnx  rec/en_PP-OCRv5_rec_mobile.onnx
+c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8
+
+Runtime
+-------
+
+Microsoft.ML.OnnxRuntime and Microsoft.ML.OnnxRuntime.Managed 1.20.1, MIT
+https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.20.1
+https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Managed/1.20.1
+
+Microsoft .NET dependencies from NuGet, MIT
+System.Buffers 4.5.1
+System.Memory 4.5.5
+System.Numerics.Vectors 4.5.0
+System.Runtime.CompilerServices.Unsafe 6.0.0
+
+HTTPS client
+------------
+
+curl for Windows x64 8.24.0_4, curl license and bundled dependency licenses
+https://curl.se/windows/dl-8.24.0_4/curl-8.24.0_4-win64-mingw.zip
+Archive SHA-256 0dde57adcdb805c3eb0a1200d944527c19c16bddc84c5465ce3efdad7b4e4064
+
+Online text translation service
+-------------------------------
+
+https://xiaoapi.cn/detail/37
+POST https://xiaoapi.cn/v1/zs_fanyi.php (type=qqfy)
+The service is independently operated and is not bundled with this program.

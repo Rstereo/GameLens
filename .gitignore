@@ -1,0 +1,11 @@
+/GameLens.exe
+/Check.exe
+/Check.exe.config
+/backup-*/
+/bin/
+/obj/
+*.log
+*.zip
+*.user
+.env*
+.vs/
