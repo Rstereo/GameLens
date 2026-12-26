@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -323,13 +323,29 @@ namespace GameLens
         }
         public void AcceptLines(Rectangle region,List<Line> lines,bool menu,int size,Placement position,bool display,bool exact=false){
             bool changed=held.Update(region.Size,lines,menu,size,position,exact);
-            if(display && held.HasText && (changed || !Visible))DrawTranslation(region);
+            if(!held.HasText){probe.Clear();Hide();return;}
+            if(display && (changed || !Visible))DrawTranslation(region);
         }
         public void Notice(Rectangle area,string message,int size,bool top){
             if(!HasTranslation)Caption(area,message,size,top);
         }
         void DrawTranslation(Rectangle region){
             var visible=held.At(region.Size);
+            if(!held.Menu && held.Position==Placement.Plain){
+                var screen=Screen.FromRectangle(region).Bounds;
+                var blocks=PlainSubtitles.Layout(visible,region,screen,held.FontSize);
+                if(blocks.Count==0){Hide();return;}
+                Rectangle bounds=blocks.Select(b=>b.Box).Aggregate(Rectangle.Union);
+                using(var bmp=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb)){
+                    using(var g=SetUp(bmp)){
+                        g.TranslateTransform(-bounds.X,-bounds.Y);
+                        if(ProtectedAreas!=null)foreach(var r in ProtectedAreas())g.ExcludeClip(r);
+                        PlainSubtitles.Draw(g,blocks);
+                    }
+                    probe.Clear();Render(bmp,bounds.Location);
+                }
+                return;
+            }
             if(!held.Menu && held.Position!=Placement.Cover){
                 Caption(region,String.Join("\n",visible.Select(l=>l.Chinese)),held.FontSize,held.Position==Placement.Above);
                 return;

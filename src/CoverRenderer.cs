@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Text;
@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace GameLens
 {
-    internal enum Placement { Cover, Above, Below }
+    internal enum Placement { Cover, Above, Below, Plain }
 
     internal static class CoverRenderer
     {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -56,7 +56,7 @@ namespace GameLens
         int P(int a){return (int)Math.Round(a*z);}
         Rectangle R(int x,int y,int w,int h){return new Rectangle(P(x),P(y),P(w),P(h));}
         readonly List<ActionKey> sections=new List<ActionKey>();
-        ActionKey select,run,once,onlineButton,cover,above,below,smaller,bigger;
+        ActionKey select,run,once,onlineButton,cover,above,below,plain,smaller,bigger;
         string info="游戏内按 Ctrl + Alt + A 自动识别，或点击自动识别选择窗口。";
         string recent="自动扫描整个游戏窗口。按 Ctrl + Alt + R 可手动框选。";
         string warning="";
@@ -79,7 +79,7 @@ namespace GameLens
                 if(lang<0 || lang>2 || size<14 || size>64)return;
                 language=(Language)lang;fontSize=size;menu=a[2]=="1";// The legacy fourth field was a binary above/below preference.
                 // Migrate either old value to the requested in-place default.
-                placement=a[3]=="above"?Placement.Above:a[3]=="below"?Placement.Below:Placement.Cover;
+                placement=a[3]=="plain"?Placement.Plain:a[3]=="above"?Placement.Above:a[3]=="below"?Placement.Below:Placement.Cover;
                 online=a[4]=="1";
                 if(a.Length>=7){int color,alpha;if(int.TryParse(a[5],out color))backdrop=Color.FromArgb(color); if(int.TryParse(a[6],out alpha))opacity=ReadOpacity(alpha,a.Length>=8);}
             }catch(IOException){}catch(UnauthorizedAccessException){}catch(FormatException){}catch(OverflowException){}
@@ -87,7 +87,7 @@ namespace GameLens
         void SavePrefs(){
             try{
                 Directory.CreateDirectory(Path.GetDirectoryName(prefs));
-                File.WriteAllText(prefs,String.Join(",",(int)language,fontSize,menu?1:0,placement.ToString().ToLowerInvariant(),online?1:0,backdrop.ToArgb(),opacity,"v15"));
+                File.WriteAllText(prefs,String.Join(",",(int)language,fontSize,menu?1:0,placement.ToString().ToLowerInvariant(),online?1:0,backdrop.ToArgb(),opacity,"v16"));
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         ActionKey Key(string label,int x,int y,int w,int h,Action action,int style=0,bool panel=true){
@@ -100,7 +100,7 @@ namespace GameLens
         void BuildPanel(){
             ReadPrefs();
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            Text="映译 1.5  ·  游戏屏幕翻译";BackColor=Palette.Base;
+            Text="映译 1.6  ·  游戏屏幕翻译";BackColor=Palette.Base;
             DoubleBuffered=true;MaximizeBox=false; FormBorderStyle=FormBorderStyle.FixedSingle;
             StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.None;
             var screen=Screen.PrimaryScreen.WorkingArea;
@@ -120,9 +120,10 @@ namespace GameLens
             }
             smaller=Key("－",146,213,42,36,delegate{fontSize-=2;SettingsChanged();});
             bigger=Key("＋",257,213,42,36,delegate{fontSize+=2;SettingsChanged();});
-            cover=Key("覆盖原文",309,213,91,36,delegate{placement=Placement.Cover;SettingsChanged();});
-            above=Key("上方",407,213,64,36,delegate{placement=Placement.Above;SettingsChanged();});
-            below=Key("下方",478,213,64,36,delegate{placement=Placement.Below;SettingsChanged();});
+            cover=Key("覆盖原文",307,213,72,36,delegate{placement=Placement.Cover;SettingsChanged();});
+            above=Key("上方",384,213,44,36,delegate{placement=Placement.Above;SettingsChanged();});
+            below=Key("下方",433,213,44,36,delegate{placement=Placement.Below;SettingsChanged();});
+            plain=Key("下方纯字",482,213,78,36,delegate{placement=Placement.Plain;SettingsChanged();});
             onlineButton=Key("",146,264,396,36,delegate{online=!online;SettingsChanged();});
             Key("自动识别  Ctrl+Alt+A",26,332,178,48,ChooseGame,2,false);
             select=Key("手动框选",213,332,135,48,delegate{Pick(false);},0,false);
@@ -158,7 +159,8 @@ namespace GameLens
             once.Text=active && single?"恢复实时":"固定译文";
             once.Style=active && single?1:0;once.Invalidate();
             smaller.Enabled=fontSize>14;bigger.Enabled=fontSize<64;
-            above.Enabled=below.Enabled=!menu;
+            above.Enabled=below.Enabled=plain.Enabled=!menu;
+            plain.Style=CurrentPlacement==Placement.Plain?1:0;plain.Invalidate();
             cover.Style=CurrentPlacement==Placement.Cover?1:0;
             above.Style=CurrentPlacement==Placement.Above?1:0;
             below.Style=CurrentPlacement==Placement.Below?1:0;

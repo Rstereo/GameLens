@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 using System.Drawing;
 using System.Linq;
@@ -44,6 +44,9 @@ namespace GameLens
             public readonly Overlay Layer=new Overlay();
             public bool Menu,Done;
             public long? Previous;
+            public void ClearLive(){
+                Layer.ClearTranslation();Previous=null;
+            }
             public Rectangle DisplayArea;
             public RegionState(Target t,bool menu){Target=t;Menu=menu;}
             public void Dispose(){Layer.Dispose();}
@@ -87,7 +90,7 @@ namespace GameLens
             menu=value;foreach(var z in zones)z.Menu=value;SettingsChanged();
             if(example!=null)example.ChangeMode(value);
         }
-        void SettingsChanged(){ResetResults();warning="";recent=automatic?"自动识别整个游戏窗口内的文字。":"独立识别每个选区；底色紧贴文字。";SavePrefs();RefreshKeys();}
+        void SettingsChanged(){ResetResults();warning="";recent=automatic?"自动识别整个游戏窗口内的文字。":"独立识别每个选区，可切换译文位置。";SavePrefs();RefreshKeys();}
         void Pause(){
             active=false;Cancel();StopCapture();foreach(var z in zones)z.Layer.Hide();
             info="已暂停，未读取或发送新文字。";if(example!=null){example.Result=info;example.Invalidate();}RefreshKeys();
@@ -209,9 +212,13 @@ namespace GameLens
                     }
                     if(capture!=null)try{
                         using(var frame=capture.Read()){
-                            if(frame!=null && Win.HasContent(frame) && new Rectangle(Point.Empty,frame.Size).Contains(local)){
+                            if(frame!=null && new Rectangle(Point.Empty,frame.Size).Contains(local)){
+                                if(!Win.HasContent(frame) && Ocr.Content(frame).IsEmpty){
+                                    if(!single)z.ClearLive();
+                                }else{
                                     captureLastFrame=DateTime.UtcNow;
                                 image=frame.Clone(local,System.Drawing.Imaging.PixelFormat.Format32bppRgb);backend="窗口捕获";
+                                }
                             }
                         }
                     }catch(Exception ex){capture.Dispose();capture=null;warning="窗口捕获不可用："+ex.GetBaseException().Message;}
@@ -228,7 +235,7 @@ namespace GameLens
                         }
                     }
                 }
-                if(image==null){info=auto?"未获取窗口画面，请切换窗口化或手动框选。":"等待游戏画面，保留译文。";due=DateTime.UtcNow.AddMilliseconds(500);return;}
+                if(image==null){if(!single)z.ClearLive();info=auto?"未获取窗口画面，请切换窗口化或手动框选。":"等待游戏画面。";due=DateTime.UtcNow.AddMilliseconds(500);return;}
                 using(image){
                     ct.ThrowIfCancellationRequested();
                     if(!z.Target.Alive||z.Target.Area!=area)return;
@@ -250,27 +257,50 @@ namespace GameLens
                         raw=AutoRegions.Select(raw,image.Size,mode);
                     }
                     if(raw.Count==0){
-                        if(auto){z.Layer.ClearTranslation();info="自动识别 · 等待游戏文字";recent="未检测到可翻译的文字。";}
+                        if(!single)z.ClearLive();
+                        info="等待游戏文字";recent="未检测到可翻译的文字。";
                         z.Previous=hash;return;
                     }
-                    var output=await Task.Run(()=>translator.Translate(raw,lang,mode,allow,ct,auto),ct);
+                    var output=translator.Translate(raw,lang,mode,false,ct,auto);
+                    if(allow && output.Any(l=>String.IsNullOrWhiteSpace(l.Chinese))){
+                        // Show local hits while waiting for the missing rows. Avoid stale subtitles.
+                        if(!single){
+                            z.Previous=null;
+                            z.Layer.Backdrop=backdrop;z.Layer.BackgroundAlpha=opacity;
+                            z.Layer.AcceptLines(area,output,mode || (auto && position==Placement.Cover),fontSize,position,z.Target.Ready(area),true);
+                        }
+                        var network=System.Diagnostics.Stopwatch.StartNew();
+                        try{output=await Task.Run(()=>translator.Translate(raw,lang,mode,true,ct,auto),ct);}
+                        catch(TranslationException ex){
+                            if(!ct.IsCancellationRequested){
+                                warning=ex.Message;info="联网失败，稍后重试。";due=DateTime.UtcNow.AddSeconds(1);
+                            }
+                            return;
+                        }
+                        // A slow response may describe a previous scene. Recheck the frame
+                        // and use the populated memo on the next pass before displaying it.
+                        if(!single && network.ElapsedMilliseconds>500 && !ct.IsCancellationRequested){
+                            z.Previous=null;return;
+                        }
+                    }
                     ct.ThrowIfCancellationRequested();
                     if(!z.Target.Alive||z.Target.Area!=area)return;
                     var show=output.Where(l=>!String.IsNullOrWhiteSpace(l.Chinese)).ToList();
                     if(auto && Win.GetForegroundWindow()!=hwnd)return;
                     if(show.Count==0){
-                        if(auto){z.Layer.ClearTranslation();info="自动识别 · 暂无匹配译文";recent="已检测到文字，请检查词表或联网设置。";}
+                        if(!single)z.ClearLive();
+                        info="暂无匹配译文";recent="已检测到文字，请检查词表或联网设置。";
                         z.Previous=hash;return;
                     }
                     z.Layer.Backdrop=backdrop;z.Layer.BackgroundAlpha=opacity;
-                    z.Layer.AcceptLines(area,show,mode || (auto && position==Placement.Cover),fontSize,position,z.Target.Ready(area),auto);
+                    z.Layer.AcceptLines(area,show,mode || (auto && position==Placement.Cover),fontSize,position,z.Target.Ready(area),true);
                     z.Previous=hash;z.Done=single;
                     info=backend+" · "+(auto?"自动 "+show.Count+" 处":zones.Count+" 区域")+" · "+watch.ElapsedMilliseconds+" ms";
                     recent=String.Join(" / ",show.Select(l=>l.Chinese));warning="";
                     if(example!=null){example.Result=info;example.Invalidate();}
                 }
             }catch(OperationCanceledException){}
-            catch(Exception ex){if(!ct.IsCancellationRequested&&!closed){warning=ex.GetBaseException().Message;info="更新失败，保留上次译文。";due=DateTime.UtcNow.AddSeconds(2);}}
+            catch(Exception ex){if(!ct.IsCancellationRequested&&!closed){if(!single)z.ClearLive();warning=ex.GetBaseException().Message;info="更新失败，等待重试。";due=DateTime.UtcNow.AddSeconds(2);}}
             finally{busy=false;work=null;cts.Dispose();if(!closed){if(due<DateTime.UtcNow)due=DateTime.UtcNow.AddMilliseconds(auto?65:120);Invalidate();}else if(ocr!=null)ocr.Dispose();}
         }
     }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -64,7 +64,7 @@ namespace GameLens
             if(multi!=null) multi.Dispose();
             if(english!=null) english.Dispose();
         }
-        unsafe float[] Infer(InferenceSession model,Bitmap source,Rectangle crop,int width,int height,bool det)
+        unsafe float[] Infer(InferenceSession model,Bitmap source,Rectangle crop,int width,int height,bool det,bool enhance=false)
         {
             int plane=width*height, c=det?0:3;
             float[] input=new float[3*plane];
@@ -80,6 +80,11 @@ namespace GameLens
                     for(int y=0;y<height;y++){
                         byte* p=(byte*)bits.Scan0+y*bits.Stride;
                         for(int x=0,i=y*width;x<width;x++,i++,p+=4){
+                            if(enhance){
+                                int lum=(p[0]*29+p[1]*150+p[2]*77)>>8;
+                                float v=table[3,Math.Max(0,Math.Min(255,(lum-128)*2+128))];
+                                input[i]=input[plane+i]=input[plane*2+i]=v;continue;
+                            }
                             input[i]=table[c,p[0]];
                             input[plane+i]=table[c+1,p[1]];
                             input[plane*2+i]=table[c+2,p[2]];
@@ -147,10 +152,10 @@ namespace GameLens
             return rows.OrderBy(r=>r.Top+r.Height/2).ThenBy(r=>r.Left);
         }
 
-        string Recognize(InferenceSession rec,Bitmap image,Rectangle crop)
+        string Recognize(InferenceSession rec,Bitmap image,Rectangle crop,bool enhance=false)
         {
             int w=Math.Max(32,Math.Min(1600,(int)Math.Ceiling(48.0*crop.Width/crop.Height/8)*8));
-            var scores=Infer(rec,image,crop,w,48,false);
+            var scores=Infer(rec,image,crop,w,48,false,enhance);
             var alphabet=alphabets[rec];
             int classes=rec.OutputMetadata.Values.First().Dimensions.Last();
             if(classes<=0) classes=alphabet.Length;
@@ -203,17 +208,44 @@ namespace GameLens
                 }
             }finally{b.UnlockBits(bits);}
         }
+        // Trim only truly uniform margins. Preserve the original detector scale and
+        // enough surrounding pixels for the detector's receptive field.
+        internal static unsafe Rectangle Content(Bitmap image){
+            var full=new Rectangle(Point.Empty,image.Size);
+            int left=image.Width,right=-1,top=image.Height,bottom=-1;
+            var bits=image.LockBits(full,ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
+            try{
+                int bg=(*(int*)bits.Scan0)&0xffffff;
+                for(int y=0;y<full.Height;y++){
+                    int* row=(int*)((byte*)bits.Scan0+y*bits.Stride);
+                    int a=0,b=full.Width-1;
+                    while(a<=b && (row[a]&0xffffff)==bg)a++;
+                    if(a>b)continue;
+                    while(b>a && (row[b]&0xffffff)==bg)b--;
+                    left=Math.Min(left,a);right=Math.Max(right,b);top=Math.Min(top,y);bottom=y;
+                    if(y==Math.Min(48,full.Height/4) && right-left>full.Width*.9)return full;
+                }
+            }finally{image.UnlockBits(bits);}
+            if(right<left)return Rectangle.Empty;
+            var box=Rectangle.FromLTRB(left,top,right+1,bottom+1);
+            box.Inflate(96,96);
+            return Rectangle.Intersect(full,box);
+        }
+        readonly Queue<Tuple<Rectangle,bool,ulong>> order=new Queue<Tuple<Rectangle,bool,ulong>>();
         public List<Line> Read(Bitmap image,bool englishOnly,CancellationToken token,bool prioritizeDialogue=false,bool auto=false)
         {
-            double scale=Math.Min(1.6,Math.Min((auto?1088.0:1216.0)/Math.Max(image.Width,image.Height),
+            double scale=Math.Min(1.6,Math.Min((auto?960.0:1216.0)/Math.Max(image.Width,image.Height),
                                               Math.Sqrt(880000.0/image.Width/image.Height)));
-            int w=32*Math.Max(1,(int)Math.Round(image.Width*scale/32));
-            int h=32*Math.Max(1,(int)Math.Round(image.Height*scale/32));
-            var prob=Infer(detect,image,new Rectangle(Point.Empty,image.Size),w,h,true);
+            var scan=Content(image);
+            if(scan.IsEmpty)return new List<Line>();
+            int w=32*Math.Max(1,(int)Math.Round(scan.Width*scale/32));
+            int h=32*Math.Max(1,(int)Math.Round(scan.Height*scale/32));
+            var prob=Infer(detect,image,scan,w,h,true);
             if(prob.Length!=w*h) throw new InvalidDataException("检测模型输出尺寸不符。");
             var lines=new List<Line>();
-            var candidates=Boxes(prob,w,h,image.Size);
+            var candidates=Boxes(prob,w,h,scan.Size).Select(r=>{r.Offset(scan.Location);return r;});
             if(prioritizeDialogue)candidates=candidates.OrderByDescending(b=>b.Top>image.Height*.55);
+            int retries=2;
             foreach(Rectangle rect in SeparateRows(candidates.Take(32).ToArray())){
                 token.ThrowIfCancellationRequested();
                 if(englishOnly && english==null) english=Open("english");
@@ -222,7 +254,13 @@ namespace GameLens
                 var key=Tuple.Create(rect,englishOnly,Pixels(image,rect));
                 if(!recent.TryGetValue(key,out text)){
                     text=Recognize(englishOnly?english:multi,image,rect);
-                    if(recent.Count>=128)recent.Clear();
+                    if(text.Length==0 && rect.Width>=rect.Height*2 && retries>0){
+                        retries--;
+                        token.ThrowIfCancellationRequested();
+                        text=Recognize(englishOnly?english:multi,image,rect,true);
+                    }
+                    if(recent.Count>=128)recent.Remove(order.Dequeue());
+                    order.Enqueue(key);
                     recent[key]=text;
                 }
                 if(TextFilter.Accept(text)) lines.Add(new Line(rect,text));

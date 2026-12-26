@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace GameLens
 {
-    // Only successful translations replace the display. No timers or screen
+    // Exact live scans replace all rows. No timers or screen
     // captures are retained. Coordinates stay relative to the selected region.
     sealed class HeldTranslation
     {
@@ -30,7 +30,10 @@ namespace GameLens
         }
         public bool Update(Size size,List<Line> incoming,bool menu,int fontSize,Placement position,bool exact=false){
             var valid=incoming.Where(l=>!String.IsNullOrWhiteSpace(l.Chinese)).ToList();
-            if(valid.Count==0)return false;
+            if(valid.Count==0){
+                if(!exact || !HasText)return false;
+                Clear();return true;
+            }
             if(HasText && menu==Menu && fontSize==FontSize && position==Position){
                 var old=At(size);
                 // A partial reading of the same menu must not erase other rows.

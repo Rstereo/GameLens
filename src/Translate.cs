@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
@@ -39,7 +39,11 @@ namespace GameLens
             }
         }
         static string Normalize(string s){
-            return EndPunctuation.Replace(Spaces.Replace(s.Normalize(NormalizationForm.FormKC).Trim()," "),"");
+            string t=Spaces.Replace(s.Normalize(NormalizationForm.FormKC).Trim()," ").Replace('’',(char)39);
+            t=EndPunctuation.Replace(t,"").Trim();
+            if(t.Length>=2 && ("「『“\"".IndexOf(t[0])>=0) && "」』”\"".IndexOf(t[t.Length-1])>=0)
+                t=EndPunctuation.Replace(t.Substring(1,t.Length-2).Trim(),"").Trim();
+            return Regex.Replace(t,@"(?<=[ぁ-ヿ一-鿿]) +(?=[ぁ-ヿ一-鿿])","");
         }
         static string Request(string input,bool japanese,CancellationToken token)
         {
@@ -136,7 +140,7 @@ namespace GameLens
                 var batch=new List<Line>(); int count=0;
                 foreach(var l in group.GroupBy(p=>p.Value).Select(g=>g.First().Key)){
                     token.ThrowIfCancellationRequested();
-                    if(batch.Count>0 && ((menu && !auto) || count+l.Text.Length>760)){
+                    if(batch.Count>0 && (count+l.Text.Length>760)){
                         Batch(batch,group.Key,token);
                         batch.Clear();count=0;
                     }

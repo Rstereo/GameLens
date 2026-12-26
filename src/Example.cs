@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -42,7 +42,8 @@ namespace GameLens
                     PaintUtil.Fill(g,new Rectangle(27,13+(page%4)*48,616,41),8,Color.FromArgb(36,97,97));
                     for(int i=0;i<items.Length;i++)g.DrawString(items[i],f,Brushes.White,48,14+i*48);
                 }else{
-                    string text=jp?(page%4==1?"村の外に出ると危険です。":"一緒に森を探しに行きましょう。"):
+                    if(page%6==5)return b;
+                    string text=page%6==4?(jp?"おやすみ！":"Thank you!") : jp?(page%4==1?"村の外に出ると危険です。":"一緒に森を探しに行きましょう。"):
                         (page%4==0?"Find the key to the castle gate.":"We must leave before the sun rises.");
                     using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
                         g.DrawString(text,f,Brushes.White,new Rectangle(10,12,b.Width-20,b.Height-24),fmt);
@@ -55,7 +56,7 @@ namespace GameLens
             var g=e.Graphics;
             Palette.Text(g,menu?"菜单试译   /   逐行覆盖":"剧情试译   /   合并对白",new Rectangle(45,8,670,40),17,Palette.Mint,true);
             using(var b=Sample())g.DrawImageUnscaled(b,region.Location);
-            Palette.Text(g,Result,new Rectangle(10,392,740,21),14,Palette.Mint,false,true);
+            Palette.Text(g,!menu&&page%6==5?"空白帧 · 实时模式下译文应消失":Result,new Rectangle(10,392,740,21),14,Palette.Mint,false,true);
             Palette.Text(g,"点击换一页      Ctrl + Alt + M  切换模式      Esc  返回",new Rectangle(5,413,750,33),15,Palette.Muted,false,true);
         }
     }
