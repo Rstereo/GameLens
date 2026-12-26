@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Drawing;
 using System.Diagnostics;
@@ -117,6 +117,39 @@ namespace GameLens
                 }
             }
         }
+        static void TestLive(){
+            var frame=new Size(900,540);var r=new Rectangle(100,195,650,200);
+            var a=new Line(new Rectangle(120,10,240,32),"Thank you"){Chinese="谢谢"};
+            var b=new Line(new Rectangle(110,52,260,32),"Good night"){Chinese="晚安"};
+            var input=new List<Line>{a,b};
+            var state=new HeldTranslation();
+            state.Update(r.Size,input,false,26,Placement.Plain,true);
+            Verify(state.Update(r.Size,new List<Line>{a},false,26,Placement.Plain,true)&&state.At(r.Size).Count==1,"manual live removes one vanished subtitle");
+            Verify(state.Update(r.Size,new List<Line>(),false,26,Placement.Plain,true)&&!state.HasText,"empty live frame clears previous subtitle");
+            state.Update(r.Size,input,false,26,Placement.Plain,true);
+            Verify(state.Update(r.Size,new List<Line>{new Line(a.Box,"Unknown")},false,26,Placement.Plain,true)&&!state.HasText,"offline miss clears stale text");
+            var screen=new Rectangle(Point.Empty,frame);
+            var blocks=PlainSubtitles.Layout(input,r,screen,26);
+            Verify(blocks.Count==1&&blocks[0].Box.Top==r.Top+b.Box.Bottom+3&&blocks[0].Box.Top<r.Bottom,"plain subtitles anchored under OCR block instead of selection");
+            using(var bmp=new Bitmap(frame.Width,frame.Height)){
+                using(var g=Graphics.FromImage(bmp))PlainSubtitles.Draw(g,blocks);
+                int white=0,clear=0;var box=blocks[0].Box;
+                for(int y=box.Top;y<box.Bottom;y++)for(int x=box.Left;x<box.Right;x++){
+                    var c=bmp.GetPixel(x,y);if(c.A==0)clear++;if(c.R>200&&c.A>180)white++;
+                }
+                Verify(white>25&&clear>box.Width*box.Height/2&&bmp.GetPixel(box.Left,box.Top).A==0,"plain white text without panel or border");
+            }
+            var edge=PlainSubtitles.Layout(input,new Rectangle(100,455,650,85),screen,26);
+            Verify(edge.Count==1&&screen.Contains(edge[0].Box)&&edge[0].Box.Bottom<=465,"screen edge fallback protects original");
+            var local=new Translator((s,j,c)=>{throw new Exception("unexpected network request");});
+            var keys=new[]{"「おやすみ！」","Hシーン回想","Affection Level","I’m sorry!","好 感 度","Skip adult scenes","「やめて！」","Scene replay"};
+            var rows=local.Translate(keys.Select(t=>new Line(a.Box,t)).ToList(),Language.Auto,true,true,CancellationToken.None);
+            Verify(rows.Select(o=>o.Chinese).SequenceEqual(new[]{"晚安","成人场景回放","好感度","对不起","好感度","跳过成人场景","停下","场景回放"}),"local EN/JA dialogue, adult menus and normalized punctuation");
+            int calls=0;
+            var test=new Translator((s,j,c)=>{calls++;return "甲\n乙";});
+            var batch=test.Translate(new List<Line>{new Line(a.Box,"Test Alpha"),new Line(b.Box,"Test Beta")},Language.Auto,true,true,CancellationToken.None);
+            Verify(calls==1&&batch[0].Chinese=="甲"&&batch[1].Chinese=="乙","manual menu batches requests without joining options");
+        }
         static void TestRetention(){
             var state=new HeldTranslation();
             var size=new Size(530,200);
@@ -127,7 +160,7 @@ namespace GameLens
             for(int i=0;i<200;i++){
                 if(state.Update(size,new List<Line>(),true,24,Placement.Cover))throw new Exception("empty scan cleared overlay");
             }
-            Verify(state.HasText && state.At(size).Count==2,"no expiration after 200 empty OCR scans");
+            Verify(state.HasText && state.At(size).Count==2,"non-live hold stays fixed through 200 empty updates");
             var partial=new List<Line>{new Line(new Rectangle(21,19,100,31),"Load"){Chinese="读取存档"}};
             Verify(!state.Update(size,partial,true,24,Placement.Cover) && state.At(size).Count==2,"partial OCR and small position jitter keep existing menu");
             Verify(!state.Update(size,new List<Line>{new Line(first.Box,"Missing")},true,24,Placement.Cover),"empty translation ignored");
@@ -207,7 +240,7 @@ namespace GameLens
                         }
                     }
                 }
-                TestRetention();
+                TestRetention();TestLive();
                 Verify(!TextFilter.Accept("HP 100") && !TextFilter.Accept("RT") && !TextFilter.Accept("★▲") && !TextFilter.Accept("123%") && TextFilter.Accept("New Game") && TextFilter.Accept("設定"),"icon and key filtering");
                 if(args.Contains("capture")){
                     using(var win=new Form{ClientSize=new Size(420,250),Text="GameLens Window Capture Test",BackColor=Color.DarkBlue}){
@@ -227,6 +260,22 @@ namespace GameLens
                 using(var engine=new Ocr())
                 using(var image=Sample()){
                     TestAuto(engine);
+                    using(var scene=new Bitmap(960,360))
+                    using(var paint=Graphics.FromImage(scene))
+                    using(var bg=new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0,0,960,360),Color.FromArgb(30,65,90),Color.FromArgb(64,41,60),25f))
+                    using(var font=new Font("Segoe UI",34,GraphicsUnit.Pixel)){
+                        paint.FillRectangle(bg,0,0,960,360);
+                        for(int j=0;j<18;j++)using(var glow=new SolidBrush(Color.FromArgb(18,172,220,230)))
+                            paint.FillEllipse(glow,j*57-45,(j*71)%306,104,92);
+                        paint.DrawString("Thank you!",font,Brushes.White,395,205);paint.Flush();
+                        var read=engine.Read(scene,false,token,true,true);
+                        var local=new Translator().Translate(read,Language.Auto,false,false,token,true);
+                        Verify(local.Any(l=>l.Chinese=="谢谢"&&Math.Abs(l.Box.Left-395)<20),"patterned background subtitle OCR and offline translation");
+                        var blocks=PlainSubtitles.Layout(local.Where(l=>l.Chinese!=null).ToList(),new Rectangle(Point.Empty,scene.Size),new Rectangle(Point.Empty,scene.Size),28);
+                        PlainSubtitles.Draw(paint,blocks);paint.Flush();scene.Save(PreviewPath("plain16"),System.Drawing.Imaging.ImageFormat.Png);
+                        paint.FillRectangle(bg,0,0,960,360);paint.Flush();
+                        Verify(engine.Read(scene,false,token,true,true).Count==0,"cleared subtitle on gradient background");
+                    }
                     var t=Stopwatch.StartNew();
                     var input=engine.Read(image,false,token);
                     using(var demo=new Example(true, Language.Auto))
